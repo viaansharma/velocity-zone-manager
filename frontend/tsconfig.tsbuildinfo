@@ -1,0 +1,1 @@
+{"root":["./src/App.tsx","./src/main.tsx","./src/vite-env.d.ts","./src/components/ZoneMap.tsx","./src/lib/AuthContext.tsx","./src/lib/api.ts","./src/pages/Login.tsx","./src/pages/PropertiesList.tsx","./src/pages/PropertyDetail.tsx","./src/pages/Signup.tsx","./src/types/geojson.d.ts","./src/types/index.ts"],"version":"5.9.3"}
