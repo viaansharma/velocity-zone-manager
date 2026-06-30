@@ -134,3 +134,4 @@ with notes on what a strong answer looks like for each question.)*
 > detection, accurate acreage) — not a coding task, so I reasoned through it myself
 > rather than asking AI to pick, since the right answer depends on judgment calls about
 > what TerraSync would need next, not retrievable facts."
+# velocity-zone-manager
