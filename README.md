@@ -19,8 +19,13 @@ docker compose up --build
 ```
 
 - Frontend: http://localhost:5173
-- Backend API: http://localhost:5000
+- Backend API: http://localhost:5001
 - Postgres: localhost:5432 (user/pass/db: `velocity`/`velocity`/`velocity`)
+
+Note: the backend is mapped to host port **5001** (not 5000) because port 5000 is
+occupied by macOS's AirPlay Receiver on most Macs. Inside the Docker network the
+backend still runs on port 5000; only the host-side mapping changed. The frontend's
+`VITE_API_URL` is set accordingly in `docker-compose.yml`.
 
 On first boot, `seed.py` runs automatically (via the backend service's `command` in
 `docker-compose.yml`), creates the PostGIS extension, runs `db.create_all()`, and —
@@ -69,7 +74,11 @@ geometry validation independently.
 
 JWT issued on signup/login, stored in `localStorage` on the frontend, attached via an
 Axios request interceptor. Protected routes (`/properties`, `/properties/:id`) redirect
-to `/login` if no token/user is present in `AuthContext`.
+to `/login` if no token/user is present in `AuthContext`. Access token lifetime is set
+to 7 days (`JWT_ACCESS_TOKEN_EXPIRES` in `app/__init__.py`) instead of the
+Flask-JWT-Extended default of 15 minutes — the default caused every request to start
+silently failing with 401 mid-way through a manual testing session, which looked like
+an auth bug but was actually just the token expiring.
 
 ## API
 
@@ -99,39 +108,57 @@ Covers signup/login and the TER-S02 zero-mower-count rejection (`backend/test_ap
 
 ## AI Workflow
 
-*(Fill this in honestly based on your actual process — this section is scored and a
-generic answer scores the same as leaving it blank. Below is the structure to fill in,
-with notes on what a strong answer looks like for each question.)*
-
 ### Q1 — Which AI tool(s), and for what specifically?
 
-> Replace with your real answer. Be specific per task, e.g.: "Claude (claude.ai) for
-> scaffolding the GeoAlchemy2 model layer and the OpenLayers Draw/Modify interaction
-> wiring, since I hadn't used either library before. GitHub Copilot for autocompleting
-> repetitive Flask route boilerplate (the CRUD pattern across properties/zones)."
+I used Claude (Claude.ai, Sonnet) for the full build. Specifically: scaffolding the
+Flask backend (app factory, SQLAlchemy/GeoAlchemy2 models, JWT auth routes, the
+Property/Zone CRUD routes, the GeoJSON import/export endpoints), scaffolding the React
++ TypeScript + OpenLayers frontend (the `ZoneMap` component handling draw/modify/
+zoom-to-extent, the `AuthContext`, the Axios API client, and the page components), and
+writing the `docker-compose.yml` + Dockerfiles. I also used it interactively for
+debugging two real runtime issues that only showed up once I actually ran the stack
+locally: a port conflict during `docker compose up`, and a 401 error when creating
+zones.
 
 ### Q2 — One example of AI output you accepted with no changes
 
-> Paste your actual prompt and the actual output you used verbatim. Example shape:
-> **Prompt:** "Write a Flask error handler that returns JSON instead of HTML for 404
-> and 500 errors."
-> **Output used as-is:** the `@app.errorhandler(404)` / `@app.errorhandler(500)` pair
-> in `app/__init__.py`.
+**Prompt:** "Docker reported: `Error response from daemon: ports are not available:
+exposing port TCP 0.0.0.0:5000 -> 127.0.0.1:0: listen tcp 0.0.0.0:5000: bind: address
+already in use` — here's my full `docker compose up --build` output, help me fix it."
+
+**Output used as-is:** remap the backend service's host port from `5000:5000` to
+`5001:5000` in `docker-compose.yml`, and update the frontend's `VITE_API_URL`
+environment variable from `http://localhost:5000` to `http://localhost:5001` to match.
+The diagnosis (port 5000 is occupied by macOS's AirPlay Receiver, not by Docker itself)
+and the fix were both correct on the first attempt — I applied both edits directly with
+no changes.
 
 ### Q3 — One example of AI output you rejected or significantly edited
 
-> This is the most heavily weighted sub-question — be concrete about *why* it was wrong.
-> Example shape: "I asked for the acreage calculation and got a planar Shapely `.area`
-> computed directly on lon/lat coordinates, which is wrong — degrees aren't a unit of
-> area, so the number was nonsense at any real-world scale. I rewrote it to use
-> `ST_Area` on a `geography` cast in PostGIS instead, which respects the earth's
-> curvature."
+When zone creation started returning 401 errors, I pasted backend logs showing
+`POST /properties/.../zones HTTP/1.1" 401`. The first diagnosis offered was that the
+frontend's Axios interceptor might be failing to attach the `Authorization` header on
+that specific POST call, and it suggested I inspect the Network tab to confirm whether
+the header was present. I did that, and it turned out the header *was* present — but
+when I screenshotted the full Network tab, it showed every single request (including
+GET requests for the zone list and export, which had worked moments earlier in the same
+session) failing with 401, not just zone creation. That ruled out a frontend bug
+specific to the POST call. The actual cause was that Flask-JWT-Extended's default
+token lifetime is 15 minutes, and my testing session had run longer than that, so the
+token had simply expired. The fix was to set `JWT_ACCESS_TOKEN_EXPIRES` to a longer
+value in `app/__init__.py`, not anything related to how the frontend sends headers. I
+caught the mismatch myself by noticing that *all* endpoints were failing at once, not
+just the one being actively debugged, which is what pointed toward an expired token
+rather than a per-request bug.
 
-### Q4 — One part you did yourself, and why AI wasn't the right tool
+### Q4 — One part you did yourself, and why AI wasn't the right tool there
 
-> Example shape: "Deciding between PostGIS and JSONB for geometry storage. This was an
-> architectural tradeoff specific to this domain's future requirements (conflict
-> detection, accurate acreage) — not a coding task, so I reasoned through it myself
-> rather than asking AI to pick, since the right answer depends on judgment calls about
-> what TerraSync would need next, not retrievable facts."
-# velocity-zone-manager
+Actually clicking through the running app in the browser — drawing zones on the map,
+dragging vertices to edit them, refreshing the page to confirm edits persisted,
+uploading/downloading GeoJSON files, and triggering the zero-mower validation error to
+see the real error message — was all done by hand. AI can scaffold correct-looking code,
+but it can't click an OpenLayers map or visually confirm that a polygon redraws in the
+right color after an edit; that kind of end-to-end behavioral verification only happens
+by actually using the product, which is also exactly the kind of check the "don't
+submit without testing `docker compose up --build` end to end" rule in the brief is
+getting at.
